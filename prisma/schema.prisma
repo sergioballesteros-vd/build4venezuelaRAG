@@ -1,0 +1,202 @@
+// This is your Prisma schema file,
+// learn more about it in the docs: https://pris.ly/d/prisma-schema
+
+// Looking for ways to speed up your queries, or scale easily with your serverless or edge functions?
+// Try Prisma Accelerate: https://pris.ly/cli/accelerate-init
+
+generator client {
+  provider                    = "prisma-client-py"
+  enable_experimental_decimal = true
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum TipoOrganizacion {
+  GOBIERNO
+  PROTECCION_CIVIL
+  MINISTERIO
+  HOSPITAL
+  ONG
+  NACIONES_UNIDAS
+  CRUZ_ROJA
+  MEDIO_COMUNICACION
+  OTRO
+}
+
+enum EstadoVerificacion {
+  NO_VERIFICADO
+  PENDIENTE
+  VERIFICADO
+}
+
+enum TipoFuente {
+  RASPADO_WEB
+  FEED_RSS
+  BOLETIN_PDF
+  API_REST
+  COMUNICADO_PRENSA
+  RED_SOCIAL
+}
+
+enum NivelAdministrativo {
+  PAIS
+  ESTADO
+  MUNICIPIO
+  CIUDAD
+  ZONA_ESPECIAL
+}
+
+enum EstadoProcesamiento {
+  PENDIENTE
+  PROCESANDO
+  COMPLETADO
+  FALLIDO
+}
+
+model Organizacion {
+  id                  String             @id @default(uuid()) @db.Uuid
+  nombre              String             @unique
+  nombre_corto        String?
+  tipo                TipoOrganizacion
+  score_confianza     Decimal            @default(1.00) @db.Decimal(3, 2)
+  estado_verificacion EstadoVerificacion @default(NO_VERIFICADO)
+  email_contacto      String
+  telefono_contacto   String
+  registrado_at       DateTime           @default(now())
+  activo              Boolean            @default(true)
+  fuentes             Fuente[]
+
+  @@map("organizacion")
+}
+
+model Fuente {
+  id                          String       @id @default(uuid()) @db.Uuid
+  organizacion_id             String       @db.Uuid
+  organizacion                Organizacion @relation(fields: [organizacion_id], references: [id])
+  nombre                      String
+  tipo                        TipoFuente
+  url_endpoint                String?
+  referencia_auth             String?
+  frecuencia_ingesta_minutos  Int          @default(60)
+  creado_at                   DateTime     @default(now())
+  habilitado                  Boolean      @default(true)
+  documentos                  Documento[]
+
+  @@map("fuente")
+}
+
+model Documento {
+  id                          String                @id @default(uuid()) @db.Uuid
+  fuente_id                   String                @db.Uuid
+  fuente                      Fuente                @relation(fields: [fuente_id], references: [id])
+  titulo                      String
+  hash_archivo                String                @unique
+  formato_original            String
+  uri_almacenamiento          String
+  numero_version              Int                   @default(1)
+  
+  // Relación auto-referencial para el documento raíz
+  documento_raiz_id           String?               @db.Uuid
+  documento_raiz              Documento?            @relation("VersionadoRaiz", fields: [documento_raiz_id], references: [id])
+  versiones_siguientes        Documento[]           @relation("VersionadoRaiz")
+
+  // Relación auto-referencial para el documento que reemplaza
+  reemplaza_a_documento_id    String?               @unique @db.Uuid
+  reemplaza_a_documento       Documento?            @relation("ReemplazoLineal", fields: [reemplaza_a_documento_id], references: [id])
+  reemplazado_por_documento   Documento?            @relation("ReemplazoLineal")
+
+  fecha_publicacion           DateTime
+  fecha_ingesta               DateTime              @default(now())
+  firma_verificacion          String?
+  es_version_activa           Boolean               @default(true)
+  
+  fragmentos                  FragmentoConocimiento[]
+  periodos_validez            PeriodoValidez[]
+
+  @@map("documento")
+}
+
+model FragmentoConocimiento {
+  id                    String                    @id @default(uuid()) @db.Uuid
+  documento_id          String                    @db.Uuid
+  documento             Documento                 @relation(fields: [documento_id], references: [id], onDelete: Cascade)
+  orden_secuencia       Int
+  hash_contenido        String
+  texto_original        String                    @db.Text
+  ruta_seccion          String?
+  pagina_inicio         Int?
+  pagina_fin            Int?
+  
+  periodos_validez      PeriodoValidez[]
+  metadatos_ia          MetadatosProcesamientoIA?
+  regiones_geograficas  RegionGeografica[]        @relation("FragmentoARegionGeografica")
+  categorias            Categoria[]               @relation("FragmentoACategoria")
+
+  @@map("fragmento_conocimiento")
+}
+
+model RegionGeografica {
+  id                    String                  @id @default(uuid()) @db.Uuid
+  region_padre_id       String?                 @db.Uuid
+  region_padre          RegionGeografica?       @relation("JerarquiaGeografica", fields: [region_padre_id], references: [id])
+  subregiones           RegionGeografica[]      @relation("JerarquiaGeografica")
+  nombre                String
+  nivel_administrativo  NivelAdministrativo
+  codigo_iso            String?
+  latitud_centroide     Decimal?                @db.Decimal(11, 8)
+  longitud_centroide    Decimal?                @db.Decimal(11, 8)
+  geometria_limite      Json?                   // Representación GeoJSON de los límites de la región
+  fragmentos            FragmentoConocimiento[] @relation("FragmentoARegionGeografica")
+
+  @@map("region_geografica")
+}
+
+model Categoria {
+  id                    String                  @id @default(uuid()) @db.Uuid
+  categoria_padre_id    String?                 @db.Uuid
+  categoria_padre       Categoria?              @relation("JerarquiaCategoria", fields: [categoria_padre_id], references: [id])
+  subcategorias         Categoria[]             @relation("JerarquiaCategoria")
+  nombre                String
+  codigo_jerarquico     String                  @unique
+  descripcion           String?                 @db.Text
+  fragmentos            FragmentoConocimiento[] @relation("FragmentoACategoria")
+
+  @@map("categoria")
+}
+
+model PeriodoValidez {
+  id                    String                 @id @default(uuid()) @db.Uuid
+  valido_desde          DateTime
+  valido_hasta          DateTime?
+  esta_reemplazado      Boolean                @default(false)
+  reemplazado_at        DateTime?
+  motivo_invalidacion   String?                @db.Text
+  
+  documento_id          String?                @db.Uuid
+  documento             Documento?             @relation(fields: [documento_id], references: [id], onDelete: Cascade)
+  
+  fragmento_id          String?                @db.Uuid
+  fragmento             FragmentoConocimiento? @relation(fields: [fragmento_id], references: [id], onDelete: Cascade)
+
+  @@map("periodo_validez")
+}
+
+model MetadatosProcesamientoIA {
+  id                    String                @id @default(uuid()) @db.Uuid
+  fragmento_id          String                @unique @db.Uuid
+  fragmento             FragmentoConocimiento @relation(fields: [fragmento_id], references: [id], onDelete: Cascade)
+  run_pipeline_id       String                @db.Uuid
+  version_pipeline      String
+  estrategia_chunking   String
+  idioma                String                // Código ISO 639-3
+  nombre_modelo         String
+  uuid_embedding        String                @unique @db.Uuid
+  estado_procesamiento  EstadoProcesamiento   @default(PENDIENTE)
+  score_confianza       Decimal               @db.Decimal(3, 2)
+  procesado_at          DateTime              @default(now())
+
+  @@map("metadatos_procesamiento_ia")
+}
