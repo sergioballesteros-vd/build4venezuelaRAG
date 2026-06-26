@@ -129,6 +129,7 @@ model FragmentoConocimiento {
   ruta_seccion          String?
   pagina_inicio         Int?
   pagina_fin            Int?
+  vector_embedding      Unsupported("vector(384)")?
   
   periodos_validez      PeriodoValidez[]
   metadatos_ia          MetadatosProcesamientoIA?
