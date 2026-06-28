@@ -201,3 +201,29 @@ model MetadatosProcesamientoIA {
 
   @@map("metadatos_procesamiento_ia")
 }
+
+model ReporteNormalizado {
+  id                String   @id @default(uuid()) @db.Uuid
+  record_key        String   @unique
+  source_record_id   String?
+  full_name         String?
+  identity_id       String?
+  location          String?
+  status            String?
+  summary           String?
+  category          String?
+  severity          String?
+  estado            String?
+  municipio         String?
+  parroquia         String?
+  lat               Float?
+  lng               Float?
+  source            String?
+  source_url        String?
+  sources           Json?
+  raw_payload       Json?
+  created_at        DateTime @default(now())
+  updated_at        DateTime @default(now())
+
+  @@map("reporte_normalizado")
+}
